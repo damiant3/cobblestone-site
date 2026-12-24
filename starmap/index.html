@@ -1,0 +1,430 @@
+<!doctype html><!--CB-FILE-ASSETS--><script>window.__CB_ASSET_ROOT=new URL("../",location.href).href;</script><script src="../embedded/loader.js"></script><script src="../embedded/starmap.js"></script><!--/CB-FILE-ASSETS-->
+<meta charset="utf-8">
+<title>Codex Star Map</title>
+<style>
+  :root { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #04060b; color: #c8d4e8;
+               font: 13px/1.5 ui-sans-serif, system-ui, "Segoe UI", sans-serif; }
+  #sky { display: block; width: 100%; height: 100%; cursor: grab; }
+  #sky.drag { cursor: grabbing; }
+  .panel { position: fixed; background: rgba(8,12,22,.82); border: 1px solid #1e2a44;
+           border-radius: 8px; padding: 10px 12px; backdrop-filter: blur(6px); }
+  #hud { top: 58px; left: 12px; min-width: 210px; }
+  #hud h1 { margin: 0 0 6px; font-size: 14px; letter-spacing: .04em; color: #e8eefc; }
+  #hud dl { margin: 0; display: grid; grid-template-columns: auto auto; gap: 1px 12px; }
+  #hud dt { color: #7b8bab; } #hud dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+  #keys { bottom: 12px; left: 12px; color: #7b8bab; }
+  #keys b { color: #c8d4e8; font-weight: 600; }
+  #info { top: 58px; right: 12px; min-width: 190px; display: none; }
+  #info h2 { margin: 0 0 4px; font-size: 14px; color: #ffd9a0; }
+  #info .k { color: #7b8bab; }
+  #err { top: 50%; left: 50%; transform: translate(-50%,-50%); display: none;
+         border-color: #6b2233; color: #ffb3c0; max-width: 32em; }
+  #load { position: fixed; inset: 0; display: grid; place-items: center; color: #7b8bab; }
+  .cb-nav{display:flex;align-items:center;gap:22px;padding:12px 24px;background:rgba(5,5,16,.88);backdrop-filter:blur(12px);border-bottom:1px solid #1e1e2e;position:sticky;top:0;z-index:100;font:14px system-ui,"Segoe UI",sans-serif;line-height:1.4}
+  .cb-nav .cb-logo{color:#d4a017;font-size:18px;font-weight:800;letter-spacing:3px;text-decoration:none}
+  .cb-nav .cb-logo:hover{text-decoration:none;color:#e8b52a}
+  .cb-nav .cb-here{color:#8b949e}
+  .cb-nav .cb-links{margin-left:auto;display:flex;gap:22px}
+  .cb-nav .cb-links a{color:#8b949e;text-decoration:none;transition:color .15s}
+  .cb-nav .cb-links a:hover{color:#d4a017;text-decoration:none}
+  .cb-nav.cb-fixed{position:fixed;left:0;right:0;top:0}</style>
+<nav class="cb-nav cb-fixed"><a class="cb-logo" href="../landing.html">&#x2588; COBBLESTONE</a><span class="cb-here">The Star Map</span><span class="cb-links"><a href="https://github.com/damiant3/Cobblestone/blob/master/apps/starmap/StarMapWasm.codex" title="the Codex source of this page">{ } Source</a><a href="../landing.html#today">&#8592; Back to the site</a></span></nav>
+
+<canvas id="sky"></canvas>
+<div id="load">reading the catalogue ...</div>
+<div class="panel" id="hud" hidden>
+  <h1>Codex Star Map</h1>
+  <dl>
+    <dt>catalogue</dt><dd id="n-total">-</dd>
+    <dt>above the cut</dt><dd id="n-visible">-</dd>
+    <dt>deep sky</dt><dd id="n-dso">-</dd>
+    <dt>on screen</dt><dd id="n-drawn">-</dd>
+    <dt>magnitude</dt><dd id="n-mag">-</dd>
+    <dt>field</dt><dd id="n-fov">-</dd>
+  </dl>
+</div>
+<div class="panel" id="keys" hidden>
+  <b>drag</b> look &nbsp; <b>wheel</b> zoom &nbsp; <b>click</b> identify &nbsp;
+  <b>L</b> labels &nbsp; <b>G</b> grid &nbsp; <b>C</b> figures &nbsp; <b>[ ]</b> magnitude
+</div>
+<div class="panel" id="info"></div>
+<div class="panel" id="err"></div>
+
+<script type="module">
+// The module's memory map and the file's record layout. StarMapWasm.codex owns
+// both; these are copied from its Memory Map and File Format sections and are
+// the contract between the two halves.
+const CELL_STARS = 256, CELL_VISIBLE = 260, CELL_READY = 264, CELL_DATLEN = 268,
+      CELL_NAMED = 272, CELL_DSOCOUNT = 276, CELL_DSOOFF = 280, CELL_NAMEOFF = 284,
+      CELL_ERROR = 288, CELL_DSOVIS = 292, CELL_CONLINES = 296;
+const CON_BUF = 6438912;
+const CAM = 352;
+const CAM_FOCUS_X = 0, CAM_FOCUS_Y = 8, CAM_FOCUS_Z = 16, CAM_YAW = 24,
+      CAM_PITCH = 28, CAM_SELECTED = 40, CAM_OBJECTS = 44, CAM_MAG = 48,
+      CAM_SPEED = 52, CAM_FOV = 56, CAM_FLAGS = 60;
+const DAT_BASE = 1048576, DAT_MAX = 5242880, VISIBLE_BUF = 6291456;
+const HDR_SIZE = 64, REC = 32;
+const R_ID = 0, R_X = 4, R_Y = 8, R_Z = 12, R_MAG = 16, R_ABSMAG = 18, R_BV = 20,
+      R_SPECT = 22, R_CON = 23, R_FLAGS = 26, R_NAMEIDX = 27;
+const DSO_BUF = 6422528, DSO_REC = 80;
+const D_MAG = 16, D_KIND = 18, D_CON = 19, D_NAMELEN = 22, D_NAME = 23, D_DESCLEN = 63, D_DESC = 64;
+const DSO_KINDS = ['globular cluster', 'open cluster', 'planetary nebula', 'diffuse nebula',
+                   'galaxy', 'quasar', 'dark nebula', 'supernova remnant'];
+const ABSENT = 65535, WIDE = 1000000;
+const ERRORS = { 1: 'the file did not start with STAR', 2: 'the file is a version this build does not read',
+                 3: 'the file is larger than the module reserves for it',
+                 4: 'the header claims more stars than the bytes delivered',
+                 5: 'the header claims more deep-sky records than the bytes delivered',
+                 6: 'the constellation section does not hold the lines the header claims' };
+
+const el = id => document.getElementById(id);
+const fail = m => { el('err').textContent = m; el('err').style.display = 'block';
+                    el('load').style.display = 'none'; throw new Error(m); };
+
+let mem, i32, u8, dv, wasm;
+const geti = a => i32[a >> 2];
+const wide = a => i32[a >> 2] + i32[(a + 4) >> 2] * WIDE;
+
+const recAt = i => DAT_BASE + HDR_SIZE + i * REC;
+function star(i) {
+  const a = recAt(i);
+  return { i, id: dv.getInt32(a + R_ID, true),
+           x: dv.getInt32(a + R_X, true), y: dv.getInt32(a + R_Y, true), z: dv.getInt32(a + R_Z, true),
+           mag: dv.getInt16(a + R_MAG, true), absmag: dv.getInt16(a + R_ABSMAG, true),
+           bv: dv.getInt16(a + R_BV, true), spect: u8[a + R_SPECT], flags: u8[a + R_FLAGS],
+           nameIdx: dv.getInt32(a + R_NAMEIDX, true) };
+}
+
+// The name table is length-prefixed UTF-8 and nameIdx is an ORDINAL, not a byte
+// offset, so the table is walked once at load and kept as an array.
+let names = [];
+function readNames() {
+  const off = geti(CELL_NAMEOFF), n = geti(CELL_NAMED);
+  const out = []; let p = DAT_BASE + off;
+  for (let k = 0; k < n; k++) {
+    const len = u8[p]; p += 1;
+    out.push(new TextDecoder().decode(u8.subarray(p, p + len))); p += len;
+  }
+  return out;
+}
+const nameOf = s => (s.flags & 1) && s.nameIdx >= 0 && s.nameIdx < names.length ? names[s.nameIdx] : '';
+
+const dsoAt = j => DAT_BASE + geti(CELL_DSOOFF) + j * DSO_REC;
+const text = (a, len) => new TextDecoder().decode(u8.subarray(a, a + len));
+function dso(j) {
+  const a = dsoAt(j);
+  return { j, x: dv.getInt32(a + R_X, true), y: dv.getInt32(a + R_Y, true), z: dv.getInt32(a + R_Z, true),
+           mag: dv.getInt16(a + D_MAG, true), kind: u8[a + D_KIND], con: text(a + D_CON, 3),
+           name: text(a + D_NAME, Math.min(u8[a + D_NAMELEN], 40)),
+           desc: text(a + D_DESC, Math.min(u8[a + D_DESCLEN], 16)) };
+}
+
+// B-V colour index to a display colour. The index is scaled by 1000 in the file.
+// The ramp is the module's (CelestialTypes bv-to-rgb), so the page holds no copy.
+function bvColour(bv) {
+  const c = wasm.sm_bv_rgb(bv) >>> 0;
+  return [(c >> 16) & 255, (c >> 8) & 255, c & 255];
+}
+
+let out = '';
+const wasi = { fd_write(fd, iov, n, ret) {
+    let w = 0;
+    for (let k = 0; k < n; k++) {
+      const p = geti(iov + k * 8), len = geti(iov + k * 8 + 4);
+      out += new TextDecoder().decode(u8.subarray(p, p + len)); w += len;
+    }
+    i32[ret >> 2] = w; return 0;
+  }, fd_read: () => 0 };
+
+const canvas = el('sky'), ctx = canvas.getContext('2d', { alpha: false });
+let W = 0, H = 0, dpr = 1;
+function resize() {
+  dpr = Math.min(window.devicePixelRatio || 1, 2);
+  W = canvas.clientWidth; H = canvas.clientHeight;
+  canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+}
+addEventListener('resize', resize);
+
+// THE PROJECTION IS ONTO THE SPHERE, not onto the positions. A perspective
+// projection of the raw coordinates cannot frame this catalogue: it spans
+// 155,000,000 to 1 in distance, so a single camera distance puts most of it
+// either behind the observer or a pixel from the centre. What a star map shows
+// is DIRECTION, so the vector from the observer to the star is normalised
+// first and only then projected. Distance survives as parallax when the
+// observer moves, which is the one thing flying through the catalogue is for.
+let drawn = [], lines = [];
+function project() {
+  const yaw = geti(CAM + CAM_YAW) / 1000 * Math.PI / 180;
+  const pitch = geti(CAM + CAM_PITCH) / 1000 * Math.PI / 180;
+  const fov = (geti(CAM + CAM_FOV) || 60) * Math.PI / 180;
+  const ex = wide(CAM + CAM_FOCUS_X), ey = wide(CAM + CAM_FOCUS_Y), ez = wide(CAM + CAM_FOCUS_Z);
+
+  const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+  const F = [cp * cy, sp, cp * sy];
+  const R = [-sy, 0, cy];
+  const U = [-sp * cy, cp, -sp * sy];
+  const f = (H / 2) / Math.tan(fov / 2);
+  // A star whose direction is more than the half-diagonal off axis cannot land
+  // on the canvas, so it is dropped before the divide rather than after.
+  const halfDiag = Math.atan(Math.hypot(W, H) / 2 / f);
+  const minCz = Math.cos(Math.min(halfDiag * 1.05, Math.PI / 2 - 1e-3));
+
+  const place = a => {
+    let dx = dv.getInt32(a + R_X, true) - ex;
+    let dy = dv.getInt32(a + R_Y, true) - ey;
+    let dz = dv.getInt32(a + R_Z, true) - ez;
+    const len = Math.hypot(dx, dy, dz);
+    if (len === 0) return null;           // the observer's own position
+    dx /= len; dy /= len; dz /= len;
+    const cz = dx * F[0] + dy * F[1] + dz * F[2];
+    if (cz < minCz) return null;
+    const cx = dx * R[0] + dy * R[1] + dz * R[2];
+    const cu = dx * U[0] + dy * U[1] + dz * U[2];
+    const sx = W / 2 + f * cx / cz, sy = H / 2 - f * cu / cz;
+    if (sx < -8 || sx > W + 8 || sy < -8 || sy > H + 8) return null;
+    return { sx, sy };
+  };
+
+  const count = geti(CELL_VISIBLE);
+  const list = [];
+  for (let k = 0; k < count; k++) {
+    const idx = geti(VISIBLE_BUF + k * 4);
+    const a = recAt(idx);
+    const p = place(a);
+    if (!p) continue;
+    list.push({ idx, sx: p.sx, sy: p.sy, mag: dv.getInt16(a + R_MAG, true), bv: dv.getInt16(a + R_BV, true) });
+  }
+  // A deep-sky record is selected as the star count plus its own index, which
+  // is how StarMapWasm's sm-select-obj tells the two apart.
+  const stars = geti(CELL_STARS), dcount = geti(CELL_DSOVIS);
+  for (let k = 0; k < dcount; k++) {
+    const j = geti(DSO_BUF + k * 4);
+    const a = dsoAt(j);
+    const p = place(a);
+    if (!p) continue;
+    list.push({ idx: stars + j, dso: j, sx: p.sx, sy: p.sy, mag: dv.getInt16(a + D_MAG, true), kind: u8[a + D_KIND] });
+  }
+  drawn = list;
+
+  const segs = [];
+  if (geti(CAM + CAM_FLAGS) & 4) {
+    const nl = geti(CELL_CONLINES);
+    for (let k = 0; k < nl; k++) {
+      const pa = place(recAt(geti(CON_BUF + k * 8))), pb = place(recAt(geti(CON_BUF + k * 8 + 4)));
+      if (pa && pb) segs.push([pa.sx, pa.sy, pb.sx, pb.sy]);
+    }
+  }
+  lines = segs;
+}
+
+// Radius from magnitude. Sized so that the naked-eye sky reads like a sky:
+// magnitude 6 is a single pixel and the handful brighter than 0 are the ones
+// that carry a name.
+const radiusFor = m => m <= -1000 ? 3.6 : m <= 0 ? 2.9 : m <= 1000 ? 2.4
+  : m <= 2000 ? 2.0 : m <= 3000 ? 1.6 : m <= 4000 ? 1.3 : m <= 5000 ? 1.0 : 0.8;
+
+function draw() {
+  ctx.fillStyle = '#04060b'; ctx.fillRect(0, 0, W, H);
+  const flags = geti(CAM + CAM_FLAGS), selected = geti(CAM + CAM_SELECTED);
+
+  if (flags & 2) {
+    ctx.strokeStyle = 'rgba(90,120,180,.09)'; ctx.lineWidth = 1;
+    for (let g = 1; g < 8; g++) {
+      ctx.beginPath(); ctx.moveTo(0, g * H / 8); ctx.lineTo(W, g * H / 8);
+      ctx.moveTo(g * W / 8, 0); ctx.lineTo(g * W / 8, H); ctx.stroke();
+    }
+  }
+
+  if (lines.length) {
+    ctx.strokeStyle = 'rgba(110,150,220,.38)'; ctx.lineWidth = 1;
+    ctx.beginPath();
+    for (const [x1, y1, x2, y2] of lines) { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); }
+    ctx.stroke();
+  }
+
+  for (const s of drawn) {
+    if (s.dso !== undefined) {
+      ctx.strokeStyle = dsoColour(s.kind); ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      if (s.kind === 4 || s.kind === 5) ctx.ellipse(s.sx, s.sy, 7, 3.5, -0.5, 0, Math.PI * 2);
+      else if (s.kind <= 1) ctx.arc(s.sx, s.sy, 5, 0, Math.PI * 2);
+      else ctx.rect(s.sx - 4.5, s.sy - 4.5, 9, 9);
+      ctx.stroke();
+      if (s.idx === selected) {
+        ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 1.4;
+        ctx.beginPath(); ctx.arc(s.sx, s.sy, 12, 0, Math.PI * 2); ctx.stroke();
+      }
+      continue;
+    }
+    const r = radiusFor(s.mag);
+    const [cr, cg, cb] = bvColour(s.bv);
+    ctx.fillStyle = `rgb(${cr},${cg},${cb})`;
+    ctx.beginPath(); ctx.arc(s.sx, s.sy, r, 0, Math.PI * 2); ctx.fill();
+    if (r >= 2.4) {
+      ctx.globalAlpha = .16; ctx.beginPath();
+      ctx.arc(s.sx, s.sy, r * 3.2, 0, Math.PI * 2); ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (s.idx === selected) {
+      ctx.strokeStyle = '#ffd9a0'; ctx.lineWidth = 1.4;
+      ctx.beginPath(); ctx.arc(s.sx, s.sy, r + 7, 0, Math.PI * 2); ctx.stroke();
+    }
+  }
+
+  if (flags & 1) {
+    ctx.fillStyle = 'rgba(200,212,232,.72)';
+    ctx.font = '11px ui-sans-serif, system-ui';
+    let shown = 0;
+    for (const s of drawn) {
+      if (shown >= 60) break;
+      if (s.dso !== undefined) continue;
+      if (s.mag > 2600) continue;
+      const nm = nameOf(star(s.idx));
+      if (!nm) continue;
+      ctx.fillText(nm, s.sx + radiusFor(s.mag) + 4, s.sy + 3);
+      shown++;
+    }
+    ctx.fillStyle = 'rgba(150,220,190,.78)';
+    for (const s of drawn) {
+      if (s.dso === undefined) continue;
+      ctx.fillText(dso(s.dso).name, s.sx + 9, s.sy + 3);
+    }
+  }
+}
+
+function dsoColour(kind) {
+  return kind === 4 || kind === 5 ? '#e0b060' : kind <= 1 ? '#8fb8ff' : '#70d8a0';
+}
+
+function hud() {
+  el('n-total').textContent = geti(CELL_STARS).toLocaleString();
+  el('n-visible').textContent = geti(CELL_VISIBLE).toLocaleString();
+  el('n-dso').textContent = geti(CELL_DSOVIS) + ' of ' + geti(CELL_DSOCOUNT);
+  el('n-drawn').textContent = drawn.length.toLocaleString();
+  el('n-mag').textContent = (geti(CAM + CAM_MAG) / 1000).toFixed(1);
+  el('n-fov').textContent = geti(CAM + CAM_FOV) + '°';
+}
+
+const distText = pc => pc > 0
+  ? (pc >= 1000 ? (pc / 1000).toFixed(2) + ' kpc' : pc.toFixed(1) + ' pc') + ' / ' + (pc * 3.262).toFixed(1) + ' ly'
+  : 'the observer';
+
+function showDso(d) {
+  const box = el('info');
+  box.innerHTML = '<h2></h2>'
+    + '<div><span class="k">kind</span> <span id="i-k"></span></div>'
+    + '<div><span class="k">constellation</span> <span id="i-c"></span></div>'
+    + '<div><span class="k">magnitude</span> <span id="i-m"></span></div>'
+    + '<div><span class="k">distance</span> <span id="i-d"></span></div>'
+    + '<div id="i-t"></div>';
+  box.querySelector('h2').textContent = d.name;
+  box.querySelector('#i-k').textContent = DSO_KINDS[d.kind] || ('kind ' + d.kind);
+  box.querySelector('#i-c').textContent = d.con;
+  box.querySelector('#i-m').textContent = (d.mag / 1000).toFixed(1);
+  box.querySelector('#i-d').textContent = distText(Math.hypot(d.x, d.y, d.z) / 1000);
+  box.querySelector('#i-t').textContent = d.desc;
+  box.style.display = 'block';
+}
+
+function showInfo(s) {
+  const box = el('info');
+  if (!s) { box.style.display = 'none'; return; }
+  const pc = Math.hypot(s.x, s.y, s.z) / 1000;
+  const nm = nameOf(s);
+  box.innerHTML = '<h2></h2>'
+    + '<div><span class="k">magnitude</span> <span id="i-m"></span></div>'
+    + '<div><span class="k">colour index</span> <span id="i-b"></span></div>'
+    + '<div><span class="k">distance</span> <span id="i-d"></span></div>';
+  box.querySelector('h2').textContent = nm || ('HYG ' + s.id);
+  box.querySelector('#i-m').textContent = (s.mag / 1000).toFixed(2);
+  box.querySelector('#i-b').textContent = (s.bv / 1000).toFixed(2);
+  box.querySelector('#i-d').textContent = distText(pc);
+  box.style.display = 'block';
+}
+
+let frame = 0;
+function loop() { wasm.sm_tick(frame++); project(); draw(); hud(); requestAnimationFrame(loop); }
+
+// --- input ------------------------------------------------------------
+let dragging = false, lx = 0, ly = 0, moved = 0;
+canvas.addEventListener('pointerdown', e => {
+  dragging = true; moved = 0; lx = e.clientX; ly = e.clientY;
+  canvas.classList.add('drag'); canvas.setPointerCapture(e.pointerId);
+});
+canvas.addEventListener('pointermove', e => {
+  if (!dragging) return;
+  const dx = e.clientX - lx, dy = e.clientY - ly;
+  lx = e.clientX; ly = e.clientY; moved += Math.abs(dx) + Math.abs(dy);
+  // Drag scales with the field of view so the sky tracks the pointer at any zoom.
+  const k = geti(CAM + CAM_FOV) * 18;
+  wasm.sm_orbit(Math.round(-dx * k / 60), Math.round(dy * k / 60));
+});
+canvas.addEventListener('pointerup', e => {
+  dragging = false; canvas.classList.remove('drag');
+  if (moved > 4) return;
+  const r = canvas.getBoundingClientRect();
+  const px = e.clientX - r.left, py = e.clientY - r.top;
+  let best = null, bd = 14 * 14;
+  for (const s of drawn) {
+    const d = (s.sx - px) ** 2 + (s.sy - py) ** 2;
+    if (d < bd) { bd = d; best = s; }
+  }
+  if (best) {
+    wasm.sm_select_obj(best.idx);
+    if (best.dso !== undefined) showDso(dso(best.dso)); else showInfo(star(best.idx));
+  }
+  else { wasm.sm_select_obj(-1); showInfo(null); }
+});
+canvas.addEventListener('wheel', e => {
+  e.preventDefault();
+  wasm.sm_zoom(Math.sign(e.deltaY) * Math.max(1, Math.round(geti(CAM + CAM_FOV) * 0.12)));
+}, { passive: false });
+
+addEventListener('keydown', e => {
+  const k = e.key.toLowerCase();
+  if (k === 'l') wasm.sm_toggle_labels();
+  else if (k === 'g') wasm.sm_toggle_grid();
+  else if (k === 'c') wasm.sm_toggle_constellations();
+  else if (k === '[') wasm.sm_set_mag_limit(geti(CAM + CAM_MAG) - 500);
+  else if (k === ']') wasm.sm_set_mag_limit(geti(CAM + CAM_MAG) + 500);
+  else return;
+  e.preventDefault();
+});
+
+// --- boot -------------------------------------------------------------
+(async () => {
+  let modBytes, datBytes;
+  try {
+    const [m, d] = await Promise.all([fetch('starmap.wasm'), fetch('starmap.dat')]);
+    if (!m.ok) throw new Error('starmap.wasm: HTTP ' + m.status);
+    if (!d.ok) throw new Error('starmap.dat: HTTP ' + d.status);
+    modBytes = await m.arrayBuffer(); datBytes = new Uint8Array(await d.arrayBuffer());
+  } catch (e) {
+    fail(location.protocol === 'file:'
+      ? 'The module and the catalogue could not be read from a file:// page. Serve this directory over HTTP.'
+      : 'Could not load: ' + e.message);
+  }
+
+  const inst = (await WebAssembly.instantiate(modBytes, { wasi_snapshot_preview1: wasi })).instance;
+  wasm = inst.exports; mem = wasm.memory;
+  const need = DAT_BASE + datBytes.length;
+  if (mem.buffer.byteLength < need) mem.grow(Math.ceil((need - mem.buffer.byteLength) / 65536));
+  i32 = new Int32Array(mem.buffer); u8 = new Uint8Array(mem.buffer); dv = new DataView(mem.buffer);
+
+  wasm._start();
+  if (datBytes.length > DAT_MAX) fail('the catalogue is ' + datBytes.length + ' bytes and the module reserves ' + DAT_MAX);
+  u8.set(datBytes, DAT_BASE);
+
+  const n = wasm.sm_load(datBytes.length);
+  if (n <= 0) {
+    const code = geti(CELL_ERROR);
+    fail('the module refused the catalogue: ' + (ERRORS[code] || ('error ' + code)));
+  }
+  names = readNames();
+
+  el('load').style.display = 'none';
+  el('hud').hidden = false; el('keys').hidden = false;
+  resize(); loop();
+})();
+</script>

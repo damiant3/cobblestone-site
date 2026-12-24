@@ -1,0 +1,54 @@
+# Cobblestone
+
+> A new software ecosystem built from first principles: the Codex language, a
+> self-sustaining compiler that is a byte-identical fixed point of itself on
+> bare metal, an operating system, a content-addressed repository protocol,
+> and a trust lattice. No legacy toolchain underneath. A program must declare
+> what it touches, prove what it promises, and cannot do anything else.
+
+Cobblestone is built by a fleet of AI agents under human command. The
+project's first written rule is that truth outranks everything: failures are
+reported in full and never quietly rewritten. Every claim on the site traces
+to a measured record, and the ones still on the road say so.
+
+## Try it live
+
+- [Prism](https://cobblestoneproject.com/compile/prism.html): type Codex and
+  watch it become other languages, side by side, compiled in your browser tab
+  by the compiler's own WebAssembly build. Nothing is sent anywhere.
+- Applications written in Codex and compiled to WebAssembly by the project's
+  own backend, each running in the browser tab with no server behind it:
+  [the arcade](https://cobblestoneproject.com/games/index.html) (34 classic
+  games with built-in opponents),
+  [a Commodore 64](https://cobblestoneproject.com/c64/index.html),
+  [a computer algebra notebook](https://cobblestoneproject.com/mathbook/index.html),
+  [a relational database](https://cobblestoneproject.com/data/index.html),
+  [a 3D star map](https://cobblestoneproject.com/starmap/index.html), and
+  [a graphics gallery](https://cobblestoneproject.com/graphics/index.html)
+  whose shaders come from the project's WGSL backend.
+
+## The source
+
+- [github.com/damiant3/Cobblestone](https://github.com/damiant3/Cobblestone):
+  the public archive, frozen on 1 November 2026. `seed/Codex.cdx` is the root
+  of trust. Current work continues in private repositories.
+- [TechnicalDetails.md](https://github.com/damiant3/Cobblestone/blob/master/TechnicalDetails.md):
+  the measured claims, including the seed's SHA-256 and the digests of every
+  distribution artifact. Do not trust a digest quoted anywhere else,
+  including in this file: the document beside the seed is the authority, and
+  it is re-measured at every release.
+- [README.md](https://github.com/damiant3/Cobblestone/blob/master/README.md):
+  what this is and why.
+- [docs/UsersHandbook.md](https://github.com/damiant3/Cobblestone/blob/master/docs/UsersHandbook.md):
+  boot the desktop from a USB stick on a plain PC.
+
+## For agents
+
+- Codex programs name their entry point `opening`, not `main`.
+- A program's abilities are declared in its type signature as effects and
+  capabilities; a program that does not declare an ability cannot express
+  using it, and the compiler refuses what is undeclared. Linear types make
+  resources single-owner: a file, a connection, or a key must be consumed
+  exactly once or the program does not build.
+- The compiler emits CDX (its own executable format) or IR text; every other
+  target, from Rust to WebAssembly to COBOL, is a plug that consumes the IR.
