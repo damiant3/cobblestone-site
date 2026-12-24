@@ -45,7 +45,7 @@ to a measured record, and the ones still on the road say so.
 ## The history
 
 - [The road we travelled](https://cobblestoneproject.com/road.html): the first
-  nine months in nineteen steps, with the wrong turns marked.
+  nine months in twenty steps, with the wrong turns marked.
 
 ## For agents
 
