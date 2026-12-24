@@ -42,6 +42,11 @@ to a measured record, and the ones still on the road say so.
 - [docs/UsersHandbook.md](https://github.com/damiant3/Cobblestone/blob/master/docs/UsersHandbook.md):
   boot the desktop from a USB stick on a plain PC.
 
+## The history
+
+- [The road we travelled](https://cobblestoneproject.com/road.html): the first
+  nine months in eleven steps, with the wrong turns marked.
+
 ## For agents
 
 - Codex programs name their entry point `opening`, not `main`.

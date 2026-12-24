@@ -1562,7 +1562,11 @@
     },
     {
       "path": "landing.html",
-      "sha256": "106499f2c74dcf687509b78f38aba2ebb899ad149fd436c19c3c27a22b9cd38c"
+      "sha256": "a90f33ccd556d78db4af29cd65d99ec55f2248e6cdb90264dc9a39358ee08fb4"
+    },
+    {
+      "path": "road.html",
+      "sha256": "95c0b3d9739a05142eb254dee738bb55c366c35a2a84b46379a85f532c112622"
     },
     {
       "path": "mathbook/index.html",
